@@ -65,6 +65,7 @@
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
+    position: relative;
   }
   .panel-header {
     padding: 0.6rem 1rem;
@@ -92,6 +93,7 @@
     padding: 0.75rem;
     display: flex;
     flex-direction: column;
+    position: relative;
   }
 
   /* ---------- Editor ---------- */
@@ -107,13 +109,12 @@
     border-radius: 8px;
     line-height: 1.45;
     transition: box-shadow 0.15s, border-color 0.15s, background 0.15s;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
   #giftInput.flash {
     box-shadow: 0 0 0 3px rgba(26,84,144,0.25);
-  }
-  #giftInput.dragover {
-    border: 2px dashed #1a5490;
-    background: #eef5fc;
   }
 
   /* Resaltado del panel editor al arrastrar fichero */
@@ -125,32 +126,31 @@
   .editor-panel.drag-active .panel-body {
     background: #eef5fc;
   }
+  .editor-panel.drag-active #giftInput {
+    border-color: #1a5490;
+    background: #f5faff;
+  }
 
-  /* ---------- Overlay drop ---------- */
-  .drop-overlay {
-    position: fixed; inset: 0;
-    background: rgba(26,84,144,0.55);
-    color: white;
+  /* Hint de drop dentro del panel del editor */
+  .editor-drop-hint {
+    position: absolute;
+    inset: 0;
     display: none;
     align-items: center;
     justify-content: center;
     flex-direction: column;
-    z-index: 2000;
-    font-size: 1.4rem;
-    font-weight: 600;
+    background: rgba(26,84,144,0.10);
+    border-radius: 10px;
     pointer-events: none;
-    backdrop-filter: blur(2px);
+    z-index: 5;
     text-align: center;
     padding: 1rem;
   }
-  .drop-overlay.show { display: flex; }
-  .drop-overlay .icon { font-size: 3.5rem; margin-bottom: 0.5rem; }
-  .drop-overlay .sub {
-    font-size: 0.95rem;
-    font-weight: 400;
-    opacity: 0.9;
-    margin-top: 0.4rem;
+  .editor-panel.drag-active .editor-drop-hint {
+    display: flex;
   }
+  .editor-drop-hint .icon { font-size: 2.5rem; margin-bottom: 0.4rem; }
+  .editor-drop-hint .txt { font-weight: 600; color: #1a5490; }
 
   /* ---------- Info fichero ---------- */
   #fileInfo { display: none; }
@@ -362,14 +362,22 @@
 <main class="main-wrap">
   <div class="split mode-both" id="split">
 
-    <section class="panel editor-panel">
+    <section class="panel editor-panel" id="editorPanel">
       <div class="panel-header">
         <span>Entrada GIFT</span>
         <span class="badge badge-soft" id="giftStats">—</span>
       </div>
-      <div class="panel-body editor-body">
+      <div class="panel-body editor-body" id="editorBody">
         <textarea id="giftInput" spellcheck="false"
           placeholder="Pega aquí tus preguntas GIFT, arrastra un fichero .txt / .gift, o usa 'Cargar archivo'..."></textarea>
+
+        <div class="editor-drop-hint">
+          <div class="icon">📥</div>
+          <div class="txt">Suelta el fichero GIFT aquí</div>
+          <div class="sub" style="font-size:.85rem;color:#143c6b;opacity:.85;">
+            Se añadirá al editor y se renderizará automáticamente
+          </div>
+        </div>
       </div>
     </section>
 
@@ -385,13 +393,6 @@
 
   </div>
 </main>
-
-<!-- Overlay de drop -->
-<div id="dropOverlay" class="drop-overlay">
-  <div class="icon">📥</div>
-  <div>Suelta el fichero GIFT aquí</div>
-  <div class="sub">Se añadirá al editor y se renderizará automáticamente</div>
-</div>
 
 <!-- Toast -->
 <div id="syncToast">🔗 Sincronizado</div>
@@ -447,10 +448,6 @@ function preprocessGIFT(raw) {
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/**
- * Devuelve bloques con offsets absolutos sobre el texto ORIGINAL,
- * para que selectionStart/selectionEnd apunten al textarea.
- */
 function splitIntoBlocksWithOffsets(originalText) {
   const titleRegex = /^::[^:\n]+::/gm;
   const positions = [];
@@ -466,7 +463,6 @@ function splitIntoBlocksWithOffsets(originalText) {
     }
     return blocks;
   }
-  // Fallback sin títulos: párrafos separados por línea en blanco
   const blocks = [];
   const re = /[^\n]+(?:\n(?!\s*\n)[^\n]+)*/g;
   let match;
@@ -506,7 +502,6 @@ function parseQuestionBlock(block) {
     rest = rest.slice(0, gfMatch.index).trim();
   }
 
-  // Verdadero/Falso
   const tfRegex = /\{\s*(TRUE|FALSE|T|F)\b([^}]*)\}/i;
   const tfMatch = rest.match(tfRegex);
   if (tfMatch) {
@@ -522,7 +517,6 @@ function parseQuestionBlock(block) {
     };
   }
 
-  // Opción múltiple / respuesta corta
   const braceStart = rest.indexOf('{');
   const braceEnd = rest.lastIndexOf('}');
   if (braceStart !== -1 && braceEnd > braceStart) {
@@ -736,6 +730,43 @@ function setActiveCard(idx) {
   activeQuestionIdx = idx;
 }
 
+function scrollTextareaToChar(textarea, charIndex, margin = 20) {
+  let mirror = document.getElementById('__ta_mirror__');
+  if (!mirror) {
+    mirror = document.createElement('div');
+    mirror.id = '__ta_mirror__';
+    mirror.style.position = 'absolute';
+    mirror.style.visibility = 'hidden';
+    mirror.style.top = '-9999px';
+    mirror.style.left = '-9999px';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.wordWrap = 'break-word';
+    mirror.style.overflowWrap = 'break-word';
+    document.body.appendChild(mirror);
+  }
+  const cs = getComputedStyle(textarea);
+  mirror.style.width = textarea.clientWidth + 'px';
+  mirror.style.fontFamily = cs.fontFamily;
+  mirror.style.fontSize = cs.fontSize;
+  mirror.style.fontWeight = cs.fontWeight;
+  mirror.style.lineHeight = cs.lineHeight;
+  mirror.style.letterSpacing = cs.letterSpacing;
+  mirror.style.padding = cs.padding;
+  mirror.style.border = cs.border;
+  mirror.style.boxSizing = cs.boxSizing;
+  mirror.style.whiteSpace = 'pre-wrap';
+  mirror.style.wordBreak = cs.wordBreak;
+  mirror.style.overflowWrap = cs.overflowWrap;
+
+  const text = textarea.value;
+  const before = text.slice(0, charIndex);
+  mirror.textContent = before + '\u200b';
+  const top = mirror.offsetHeight;
+
+  const lineHeight = parseFloat(cs.lineHeight) || 18;
+  textarea.scrollTop = Math.max(0, top - lineHeight - margin);
+}
+
 function focusGiftBlock(idx) {
   const q = currentQuestions[idx];
   if (!q || q.blockStart == null) return;
@@ -747,17 +778,12 @@ function focusGiftBlock(idx) {
 
   giftInput.focus();
   giftInput.setSelectionRange(q.blockStart, q.blockEnd);
-
-  const lineHeight = parseFloat(getComputedStyle(giftInput).lineHeight) || 18;
-  const textBefore = giftInput.value.slice(0, q.blockStart);
-  const lineIndex = textBefore.split('\n').length - 1;
-  const target = Math.max(0, lineIndex * lineHeight - giftInput.clientHeight * 0.25);
-  giftInput.scrollTop = target;
+  scrollTextareaToChar(giftInput, q.blockStart);
 
   giftInput.classList.add('flash');
   setTimeout(() => giftInput.classList.remove('flash'), 600);
 
-  showToast('🔗 Pregunta ' + (idx + 1) + ' localizada (línea ' + (lineIndex + 1) + ')');
+  showToast('🔗 Pregunta ' + (idx + 1) + ' localizada');
 }
 
 function lineOf(pos) {
@@ -773,7 +799,6 @@ function questionAtOffset(pos) {
 }
 
 function attachSyncListeners() {
-  // Clic en tarjeta → seleccionar bloque GIFT
   document.querySelectorAll('.question-card').forEach(card => {
     card.addEventListener('click', (e) => {
       const isControl = e.target.closest('input, .option, .tf-btn, .input-group, .q-locate');
@@ -784,7 +809,6 @@ function attachSyncListeners() {
     });
   });
 
-  // Botón 🔗 de cada tarjeta
   document.querySelectorAll('[data-locate]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -794,7 +818,6 @@ function attachSyncListeners() {
     });
   });
 
-  // Al mover el cursor en el editor, resaltar tarjeta
   giftInput.addEventListener('click', handleEditorCursor);
   giftInput.addEventListener('keyup', handleEditorCursor);
 }
@@ -893,71 +916,89 @@ encodingSelect.addEventListener('change', () => {
 });
 
 /* =========================================================
-   9) DRAG & DROP
+   9) DRAG & DROP (robusto, permite múltiples drops)
    ========================================================= */
-const dropOverlay = document.getElementById('dropOverlay');
-const editorPanel = document.querySelector('.editor-panel');
-let dragCounter = 0;
+const editorPanel = document.getElementById('editorPanel');
+let isDraggingOver = false;
 
-function isFileDrag(e) {
-  return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
-}
-function showDropOverlay() {
-  dropOverlay.classList.add('show');
-  editorPanel.classList.add('drag-active');
-}
-function hideDropOverlay() {
-  dropOverlay.classList.remove('show');
-  editorPanel.classList.remove('drag-active');
-  giftInput.classList.remove('dragover');
-}
-
-// Prevenir que el navegador abra el fichero al soltarlo
-['dragenter','dragover','drop'].forEach(evt => {
-  window.addEventListener(evt, (e) => {
-    if (isFileDrag(e)) e.preventDefault();
-  });
-});
-
-window.addEventListener('dragenter', (e) => {
-  if (!isFileDrag(e)) return;
-  dragCounter++;
-  showDropOverlay();
-});
-window.addEventListener('dragleave', (e) => {
-  if (!isFileDrag(e)) return;
-  dragCounter--;
-  if (dragCounter <= 0) { dragCounter = 0; hideDropOverlay(); }
-});
-window.addEventListener('dragover', (e) => {
-  if (!isFileDrag(e)) {
-    return;
+function hasFiles(e) {
+  if (!e.dataTransfer) return false;
+  const types = e.dataTransfer.types;
+  if (!types) return false;
+  for (let i = 0; i < types.length; i++) {
+    if (types[i] === 'Files') return true;
   }
+  return false;
+}
+
+// Prevenir apertura del fichero si se suelta fuera del panel
+window.addEventListener('dragover', (e) => {
+  if (hasFiles(e)) e.preventDefault();
+}, false);
+window.addEventListener('drop', (e) => {
+  if (hasFiles(e)) e.preventDefault();
+}, false);
+
+editorPanel.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  isDraggingOver = true;
+  editorPanel.classList.add('drag-active');
+});
+
+editorPanel.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'copy';
+  if (!isDraggingOver) {
+    isDraggingOver = true;
+    editorPanel.classList.add('drag-active');
+  }
 });
 
-window.addEventListener('drop', async (e) => {
-  if (!isFileDrag(e)) return;
+editorPanel.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return;
+  const to = e.relatedTarget;
+  if (!to || !editorPanel.contains(to)) {
+    isDraggingOver = false;
+    editorPanel.classList.remove('drag-active');
+  }
+});
+
+editorPanel.addEventListener('drop', async (e) => {
+  if (!hasFiles(e)) return;
   e.preventDefault();
-  dragCounter = 0;
-  hideDropOverlay();
+  e.stopPropagation();
+
+  isDraggingOver = false;
+  editorPanel.classList.remove('drag-active');
+
   const files = Array.from(e.dataTransfer.files || []);
   if (files.length === 0) return;
-  await handleDroppedFiles(files);
+
+  try {
+    await handleDroppedFiles(files);
+  } catch (err) {
+    console.error(err);
+    showToast('❌ Error procesando el fichero');
+  }
 });
 
-// Feedback sobre el textarea
-['dragenter','dragover'].forEach(evt => giftInput.addEventListener(evt, (e) => {
-  if (!isFileDrag(e)) return;
-  e.preventDefault(); e.stopPropagation();
-  giftInput.classList.add('dragover');
-}));
-['dragleave','drop'].forEach(evt => giftInput.addEventListener(evt, (e) => {
-  if (!isFileDrag(e)) return;
-  e.preventDefault(); e.stopPropagation();
-  giftInput.classList.remove('dragover');
-}));
+// Reset defensivo
+window.addEventListener('dragend', () => {
+  isDraggingOver = false;
+  editorPanel.classList.remove('drag-active');
+});
+window.addEventListener('blur', () => {
+  isDraggingOver = false;
+  editorPanel.classList.remove('drag-active');
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    isDraggingOver = false;
+    editorPanel.classList.remove('drag-active');
+  }
+});
 
 async function handleDroppedFiles(files) {
   const validExts = /\.(txt|gift|gift\.txt)$/i;
