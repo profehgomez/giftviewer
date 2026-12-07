@@ -96,26 +96,70 @@
     position: relative;
   }
 
-  /* ---------- Editor ---------- */
-  #giftInput {
+  /* ---------- Editor con syntax highlighting ---------- */
+  .editor-wrap {
+    position: relative;
     flex: 1 1 auto;
-    width: 100%;
     min-height: 0;
-    resize: none;
-    font-family: 'Courier New', monospace;
-    font-size: 13px;
-    padding: 0.75rem;
     border: 1px solid #cfd8e3;
     border-radius: 8px;
+    background: #fbfcfe;
+    overflow: hidden;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+  }
+  .editor-wrap.flash {
+    box-shadow: 0 0 0 3px rgba(26,84,144,0.25);
+  }
+
+  #giftHighlight,
+  #giftInput {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 0.75rem;
+    border: 0;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
     line-height: 1.45;
-    transition: box-shadow 0.15s, border-color 0.15s, background 0.15s;
+    letter-spacing: normal;
+    tab-size: 4;
     white-space: pre-wrap;
     overflow-wrap: break-word;
     word-break: normal;
+    overflow: auto;
   }
-  #giftInput.flash {
-    box-shadow: 0 0 0 3px rgba(26,84,144,0.25);
+
+  #giftHighlight {
+    pointer-events: none;
+    color: #2c3e50;
+    background: transparent;
+    z-index: 1;
   }
+
+  #giftInput {
+    resize: none;
+    color: transparent;
+    caret-color: #1a5490;
+    background: transparent;
+    z-index: 2;
+  }
+  #giftInput::selection {
+    background: rgba(26,84,144,0.25);
+    color: transparent;
+  }
+  #giftInput::placeholder {
+    color: #8a98a8;
+  }
+
+  /* Tokens GIFT */
+  .gift-comment  { color: #6a9955; font-style: italic; }
+  .gift-category { color: #c586c0; font-weight: 600; }
+  .gift-title    { color: #d16969; font-weight: 700; }
+  .gift-correct  { color: #2e7d32; font-weight: 700; background: rgba(46,125,50,0.10); border-radius: 3px; }
+  .gift-wrong    { color: #c62828; background: rgba(198,40,40,0.08); border-radius: 3px; }
+  .gift-feedback { color: #b8860b; font-style: italic; }
+  .gift-tf       { color: #1565c0; font-weight: 700; }
+  .gift-brace    { color: #8a98a8; font-weight: 700; }
 
   /* Resaltado del panel editor al arrastrar fichero */
   .editor-panel.drag-active {
@@ -126,7 +170,7 @@
   .editor-panel.drag-active .panel-body {
     background: #eef5fc;
   }
-  .editor-panel.drag-active #giftInput {
+  .editor-panel.drag-active .editor-wrap {
     border-color: #1a5490;
     background: #f5faff;
   }
@@ -368,8 +412,11 @@
         <span class="badge badge-soft" id="giftStats">—</span>
       </div>
       <div class="panel-body editor-body" id="editorBody">
-        <textarea id="giftInput" spellcheck="false"
-          placeholder="Pega aquí tus preguntas GIFT, arrastra un fichero .txt / .gift, o usa 'Cargar archivo'..."></textarea>
+        <div class="editor-wrap" id="editorWrap">
+          <pre id="giftHighlight" aria-hidden="true"></pre>
+          <textarea id="giftInput" spellcheck="false"
+            placeholder="Pega aquí tus preguntas GIFT, arrastra un fichero .txt / .gift, o usa 'Cargar archivo'..."></textarea>
+        </div>
 
         <div class="editor-drop-hint">
           <div class="icon">📥</div>
@@ -411,6 +458,298 @@ document.querySelectorAll('input[name="viewMode"]').forEach(radio => {
   radio.addEventListener('change', () => {
     if (radio.checked) setViewMode(radio.value);
   });
+});
+
+/* =========================================================
+   1.b) SYNTAX HIGHLIGHTING GIFT
+   ========================================================= */
+const giftHighlight = document.getElementById('giftHighlight');
+const editorWrap = document.getElementById('editorWrap');
+const giftInput = document.getElementById('giftInput');
+
+function escapeHtmlSafe(s) {
+  return s.replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+/**
+ * Resalta el texto GIFT completo.
+ * - Comentarios // ...
+ * - Directivas $CATEGORY:
+ * - Títulos ::titulo::
+ * - Dentro de { ... } resalta cada opción = / ~ (con %peso% opcional),
+ *   feedback #..., llaves { } y TRUE/FALSE.
+ */
+function highlightGift(text) {
+  const lines = text.split('\n');
+  let inBrace = false;
+
+  return lines.map(line => {
+    const trimmed = line.trim();
+
+    // Comentarios
+    if (!inBrace && trimmed.startsWith('//')) {
+      return `<span class="gift-comment">${escapeHtmlSafe(line)}</span>`;
+    }
+
+    // Directivas
+    if (!inBrace) {
+      const dir = line.match(/^(\s*)(\$[A-Z_]+:)([\s\S]*)$/);
+      if (dir) {
+        return `${dir[1]}<span class="gift-category">${escapeHtmlSafe(dir[2])}</span>${escapeHtmlSafe(dir[3])}`;
+      }
+    }
+
+    // Prefijo (título o sangría)
+    let prefix = '';
+    let rest = line;
+    if (!inBrace) {
+      const titleM = rest.match(/^(\s*)(::[^:\n]+::)([\s\S]*)$/);
+      if (titleM) {
+        prefix = titleM[1] + `<span class="gift-title">${escapeHtmlSafe(titleM[2])}</span>`;
+        rest = titleM[3];
+      } else {
+        const lead = rest.match(/^(\s*)/);
+        prefix = lead[1];
+        rest = rest.slice(lead[1].length);
+      }
+    } else {
+      const lead = rest.match(/^(\s*)/);
+      prefix = lead[1];
+      rest = rest.slice(lead[1].length);
+    }
+
+    const { html, stillInBrace } = renderLineWithBraces(rest, inBrace);
+    inBrace = stillInBrace;
+
+    return prefix + html;
+  }).join('\n') + '\n';
+}
+
+/**
+ * Recorre una línea detectando aperturas/cierres de { }.
+ * Dentro del bloque delega en highlightBraceContent().
+ */
+function renderLineWithBraces(str, startInBrace) {
+  let html = '';
+  let i = 0;
+  let inBrace = startInBrace;
+  let buffer = '';
+
+  while (i < str.length) {
+    const ch = str[i];
+    if (!inBrace) {
+      if (ch === '{') {
+        html += escapeHtmlSafe(buffer);
+        buffer = '';
+        html += `<span class="gift-brace">{</span>`;
+        inBrace = true;
+        i++;
+        continue;
+      }
+      buffer += ch;
+      i++;
+    } else {
+      if (ch === '}') {
+        html += highlightBraceContent(buffer);
+        buffer = '';
+        html += `<span class="gift-brace">}</span>`;
+        inBrace = false;
+        i++;
+        continue;
+      }
+      buffer += ch;
+      i++;
+    }
+  }
+
+  if (inBrace) {
+    html += highlightBraceContent(buffer);
+  } else {
+    html += escapeHtmlSafe(buffer);
+  }
+
+  return { html, stillInBrace: inBrace };
+}
+
+/**
+ * Pinta el contenido de un bloque { ... }.
+ * - TRUE/FALSE/T/F
+ * - Opciones = / ~ con %peso% opcional
+ * - Feedback #
+ */
+function highlightBraceContent(raw) {
+  // {TRUE} / {FALSE} / {T} / {F}
+  const tf = raw.match(/^(\s*)(TRUE|FALSE|T|F)\b([\s\S]*)$/i);
+  if (tf) {
+    const [, lead, word, tail] = tf;
+    let out = lead + `<span class="gift-tf">${escapeHtmlSafe(word)}</span>`;
+    const hashIdx = tail.indexOf('#');
+    if (hashIdx !== -1) {
+      out += escapeHtmlSafe(tail.slice(0, hashIdx));
+      out += `<span class="gift-feedback">#${escapeHtmlSafe(tail.slice(hashIdx + 1))}</span>`;
+    } else {
+      out += escapeHtmlSafe(tail);
+    }
+    return out;
+  }
+
+  // Dividir por líneas y pintar cada una
+  const lines = raw.split('\n');
+  return lines.map(line => {
+    const optMatch = line.match(/^(\s*)([=~])([\s\S]*)$/);
+    if (optMatch) {
+      return renderOptionLine(optMatch[1], optMatch[2], optMatch[3]);
+    }
+    // ¿Varias opciones en la misma línea sin salto? Ej: {=París ~Londres ~Berlín}
+    // En ese caso line empieza por "=" y renderOptionLine pinta solo la primera.
+    // Para soportar múltiples en la misma línea, procesamos carácter a carácter.
+    if (/[=~]/.test(line)) {
+      return renderInlineOptions(line);
+    }
+    return renderPlainWithFeedback(line);
+  }).join('\n');
+}
+
+/** Pinta una línea que empieza por = o ~ (con o sin %peso%). */
+function renderOptionLine(lead, marker, content) {
+  const cls = marker === '=' ? 'gift-correct' : 'gift-wrong';
+
+  let weight = '';
+  const wm = content.match(/^(%\s*-?\d+(?:\.\d+)?\s*%)([\s\S]*)$/);
+  if (wm) {
+    weight = wm[1];
+    content = wm[2];
+  }
+
+  const hashIdx = findUnescapedHash(content);
+  let main = content, fb = '';
+  if (hashIdx !== -1) {
+    main = content.slice(0, hashIdx);
+    fb = content.slice(hashIdx + 1);
+  }
+
+  let html = lead;
+  html += `<span class="${cls}">${escapeHtmlSafe(marker)}</span>`;
+  if (weight) html += `<span class="${cls}">${escapeHtmlSafe(weight)}</span>`;
+  html += `<span class="${cls}">${escapeHtmlSafe(main)}</span>`;
+  if (fb) html += `<span class="gift-feedback">#${escapeHtmlSafe(fb)}</span>`;
+  return html;
+}
+
+/**
+ * Pinta opciones inline en una misma línea: {=A ~B ~%50%C #fb}
+ * Recorre el texto buscando tokens = o ~ al inicio o tras un espacio.
+ */
+function renderInlineOptions(line) {
+  let html = '';
+  let i = 0;
+  let buffer = '';
+
+  const flushBufferAsText = () => {
+    if (buffer) { html += escapeHtmlSafe(buffer); buffer = ''; }
+  };
+
+  while (i < line.length) {
+    const ch = line[i];
+
+    // Detectamos inicio de opción: = o ~ que esté al inicio o precedido por espacio
+    const isOptionStart =
+      (ch === '=' || ch === '~') &&
+      (i === 0 || /\s/.test(line[i - 1]));
+
+    if (isOptionStart) {
+      flushBufferAsText();
+
+      const marker = ch;
+      const cls = marker === '=' ? 'gift-correct' : 'gift-wrong';
+      let j = i + 1;
+
+      // Peso %xx% opcional
+      let weight = '';
+      const wm = line.slice(j).match(/^(%\s*-?\d+(?:\.\d+)?\s*%)/);
+      if (wm) { weight = wm[1]; j += wm[1].length; }
+
+      // Texto de la opción: hasta el siguiente = / ~ precedido de espacio,
+      // o hasta el final de la línea. Paramos también en # feedback.
+      let startContent = j;
+      while (j < line.length) {
+        const c = line[j];
+        if (c === '#') break; // feedback de esta opción
+        // ¿es un nuevo marcador?
+        if ((c === '=' || c === '~') && /\s/.test(line[j - 1] || '')) break;
+        j++;
+      }
+      const main = line.slice(startContent, j);
+
+      html += `<span class="${cls}">${escapeHtmlSafe(marker)}</span>`;
+      if (weight) html += `<span class="${cls}">${escapeHtmlSafe(weight)}</span>`;
+      html += `<span class="${cls}">${escapeHtmlSafe(main)}</span>`;
+
+      // Feedback # (hasta el siguiente = / ~ o fin de línea)
+      if (j < line.length && line[j] === '#') {
+        let k = j + 1;
+        while (k < line.length) {
+          const c = line[k];
+          if ((c === '=' || c === '~') && /\s/.test(line[k - 1] || '')) break;
+          k++;
+        }
+        html += `<span class="gift-feedback">#${escapeHtmlSafe(line.slice(j + 1, k))}</span>`;
+        j = k;
+      }
+
+      i = j;
+      continue;
+    }
+
+    buffer += ch;
+    i++;
+  }
+
+  flushBufferAsText();
+  return html;
+}
+
+/** Pinta texto plano pero destacando feedback #... si lo hay. */
+function renderPlainWithFeedback(line) {
+  const hashIdx = findUnescapedHash(line);
+  if (hashIdx === -1) return escapeHtmlSafe(line);
+  return escapeHtmlSafe(line.slice(0, hashIdx)) +
+         `<span class="gift-feedback">#${escapeHtmlSafe(line.slice(hashIdx + 1))}</span>`;
+}
+
+/** Busca el primer # no escapado. */
+function findUnescapedHash(str) {
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === '#' && (i === 0 || str[i - 1] !== '\\')) return i;
+  }
+  return -1;
+}
+
+function syncHighlightScroll() {
+  giftHighlight.scrollTop = giftInput.scrollTop;
+  giftHighlight.scrollLeft = giftInput.scrollLeft;
+}
+
+function refreshHighlight() {
+  giftHighlight.innerHTML = highlightGift(giftInput.value);
+  syncHighlightScroll();
+}
+
+giftInput.addEventListener('input', refreshHighlight);
+giftInput.addEventListener('scroll', syncHighlightScroll);
+giftInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = giftInput.selectionStart;
+    const end = giftInput.selectionEnd;
+    const val = giftInput.value;
+    giftInput.value = val.slice(0, start) + '    ' + val.slice(end);
+    giftInput.selectionStart = giftInput.selectionEnd = start + 4;
+    refreshHighlight();
+    updateGiftStats();
+  }
 });
 
 /* =========================================================
@@ -719,8 +1058,6 @@ function attachQuestionListeners(questions) {
 /* =========================================================
    6) SINCRONIZACIÓN EDITOR <-> PREVIEW
    ========================================================= */
-const giftInput = document.getElementById('giftInput');
-
 function setActiveCard(idx) {
   document.querySelectorAll('.question-card.active').forEach(c => c.classList.remove('active'));
   if (idx >= 0) {
@@ -765,6 +1102,7 @@ function scrollTextareaToChar(textarea, charIndex, margin = 20) {
 
   const lineHeight = parseFloat(cs.lineHeight) || 18;
   textarea.scrollTop = Math.max(0, top - lineHeight - margin);
+  syncHighlightScroll();
 }
 
 function focusGiftBlock(idx) {
@@ -780,8 +1118,8 @@ function focusGiftBlock(idx) {
   giftInput.setSelectionRange(q.blockStart, q.blockEnd);
   scrollTextareaToChar(giftInput, q.blockStart);
 
-  giftInput.classList.add('flash');
-  setTimeout(() => giftInput.classList.remove('flash'), 600);
+  editorWrap.classList.add('flash');
+  setTimeout(() => editorWrap.classList.remove('flash'), 600);
 
   showToast('🔗 Pregunta ' + (idx + 1) + ' localizada');
 }
@@ -887,6 +1225,7 @@ async function loadFile(file) {
     let text = await readFileAsText(file, encodingSelect.value);
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
     giftInput.value = text;
+    refreshHighlight();
     showFileInfo(file.name, file.size);
     updateGiftStats();
     renderNow();
@@ -902,6 +1241,7 @@ fileInput.addEventListener('change', (e) => {
 
 document.getElementById('removeFileBtn').addEventListener('click', () => {
   giftInput.value = '';
+  refreshHighlight();
   lastLoadedFile = null;
   hideFileInfo();
   updateGiftStats();
@@ -931,7 +1271,6 @@ function hasFiles(e) {
   return false;
 }
 
-// Prevenir apertura del fichero si se suelta fuera del panel
 window.addEventListener('dragover', (e) => {
   if (hasFiles(e)) e.preventDefault();
 }, false);
@@ -984,7 +1323,6 @@ editorPanel.addEventListener('drop', async (e) => {
   }
 });
 
-// Reset defensivo
 window.addEventListener('dragend', () => {
   isDraggingOver = false;
   editorPanel.classList.remove('drag-active');
@@ -1030,6 +1368,7 @@ async function handleDroppedFiles(files) {
   const combined = texts.join('\n\n');
   const current = giftInput.value.trim();
   giftInput.value = current ? current + '\n\n' + combined : combined;
+  refreshHighlight();
 
   if (files.length === 1) {
     lastLoadedFile = files[0];
@@ -1070,6 +1409,7 @@ document.getElementById('parseBtn').addEventListener('click', renderNow);
 
 document.getElementById('clearBtn').addEventListener('click', () => {
   giftInput.value = '';
+  refreshHighlight();
   lastLoadedFile = null;
   hideFileInfo();
   updateGiftStats();
@@ -1108,6 +1448,14 @@ document.getElementById('downloadSampleBtn').addEventListener('click', () => {
   a.href = url; a.download = 'ejemplo-gift.txt';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   URL.revokeObjectURL(url);
+});
+
+/* =========================================================
+   12) INICIALIZACIÓN
+   ========================================================= */
+document.addEventListener('DOMContentLoaded', () => {
+  refreshHighlight();
+  updateGiftStats();
 });
 </script>
 </body>
