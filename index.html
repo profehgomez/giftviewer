@@ -355,6 +355,96 @@
     box-shadow: 0 4px 12px rgba(0,0,0,0.2);
   }
   #syncToast.show { opacity: 1; transform: translateY(0); }
+
+  /* ---------- Panel de validación ---------- */
+  .validation-panel {
+    margin-top: 0.6rem;
+    border: 1px solid #e3e9f0;
+    border-radius: 8px;
+    background: #fbfcfe;
+    overflow: hidden;
+    flex: 0 0 auto;
+    max-height: 32%;
+    display: flex;
+    flex-direction: column;
+  }
+  .validation-panel.valid {
+    border-color: #b6e2c1;
+    background: #f3fbf5;
+  }
+  .validation-panel.invalid {
+    border-color: #f1b9bd;
+    background: #fdf5f6;
+  }
+  .validation-panel.warnings-only {
+    border-color: #ffe08a;
+    background: #fffdf5;
+  }
+  .validation-header {
+    padding: 0.45rem 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    user-select: none;
+    border-bottom: 1px solid #e6ecf2;
+    background: #f1f5fa;
+  }
+  .validation-header .v-badge {
+    font-size: 0.72rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-weight: 700;
+  }
+  .v-badge.ok   { background: #d4edda; color: #155724; }
+  .v-badge.warn { background: #fff3cd; color: #856404; }
+  .v-badge.err  { background: #f8d7da; color: #721c24; }
+  .validation-header .v-toggle { margin-left: auto; font-size: 0.8rem; color: #6c757d; }
+
+  .validation-body {
+    overflow: auto;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.82rem;
+    max-height: 220px;
+  }
+  .validation-panel.collapsed .validation-body { display: none; }
+
+  .v-item {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.3rem 0.4rem;
+    border-radius: 5px;
+    cursor: pointer;
+    line-height: 1.35;
+    margin-bottom: 0.15rem;
+    border-left: 3px solid transparent;
+  }
+  .v-item:hover { background: #eef2f6; }
+  .v-item.err  { border-left-color: #dc3545; }
+  .v-item.warn { border-left-color: #ffc107; }
+  .v-item .v-pos {
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    color: #6c757d;
+    white-space: nowrap;
+    padding-top: 0.05rem;
+    min-width: 70px;
+  }
+  .v-item .v-msg { flex: 1; }
+  .v-item .v-rule {
+    font-size: 0.7rem;
+    color: #8a98a8;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    margin-left: 0.4rem;
+  }
+  .v-empty {
+    padding: 0.5rem;
+    color: #6c757d;
+    font-style: italic;
+  }
 </style>
 </head>
 <body>
@@ -425,6 +515,18 @@
             Se añadirá al editor y se renderizará automáticamente
           </div>
         </div>
+
+        <!-- Panel de validación -->
+        <div class="validation-panel" id="validationPanel">
+          <div class="validation-header" id="validationHeader">
+            <span id="validationTitle">✅ Sin problemas detectados</span>
+            <span class="v-badge ok" id="validationBadge">0</span>
+            <span class="v-toggle" id="validationToggle">▼</span>
+          </div>
+          <div class="validation-body" id="validationBody">
+            <div class="v-empty">No se han detectado errores ni avisos.</div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -473,14 +575,6 @@ function escapeHtmlSafe(s) {
   }[c]));
 }
 
-/**
- * Resalta el texto GIFT completo.
- * - Comentarios // ...
- * - Directivas $CATEGORY:
- * - Títulos ::titulo::
- * - Dentro de { ... } resalta cada opción = / ~ (con %peso% opcional),
- *   feedback #..., llaves { } y TRUE/FALSE.
- */
 function highlightGift(text) {
   const lines = text.split('\n');
   let inBrace = false;
@@ -488,12 +582,10 @@ function highlightGift(text) {
   return lines.map(line => {
     const trimmed = line.trim();
 
-    // Comentarios
     if (!inBrace && trimmed.startsWith('//')) {
       return `<span class="gift-comment">${escapeHtmlSafe(line)}</span>`;
     }
 
-    // Directivas
     if (!inBrace) {
       const dir = line.match(/^(\s*)(\$[A-Z_]+:)([\s\S]*)$/);
       if (dir) {
@@ -501,7 +593,6 @@ function highlightGift(text) {
       }
     }
 
-    // Prefijo (título o sangría)
     let prefix = '';
     let rest = line;
     if (!inBrace) {
@@ -527,10 +618,6 @@ function highlightGift(text) {
   }).join('\n') + '\n';
 }
 
-/**
- * Recorre una línea detectando aperturas/cierres de { }.
- * Dentro del bloque delega en highlightBraceContent().
- */
 function renderLineWithBraces(str, startInBrace) {
   let html = '';
   let i = 0;
@@ -573,14 +660,7 @@ function renderLineWithBraces(str, startInBrace) {
   return { html, stillInBrace: inBrace };
 }
 
-/**
- * Pinta el contenido de un bloque { ... }.
- * - TRUE/FALSE/T/F
- * - Opciones = / ~ con %peso% opcional
- * - Feedback #
- */
 function highlightBraceContent(raw) {
-  // {TRUE} / {FALSE} / {T} / {F}
   const tf = raw.match(/^(\s*)(TRUE|FALSE|T|F)\b([\s\S]*)$/i);
   if (tf) {
     const [, lead, word, tail] = tf;
@@ -595,16 +675,12 @@ function highlightBraceContent(raw) {
     return out;
   }
 
-  // Dividir por líneas y pintar cada una
   const lines = raw.split('\n');
   return lines.map(line => {
     const optMatch = line.match(/^(\s*)([=~])([\s\S]*)$/);
     if (optMatch) {
       return renderOptionLine(optMatch[1], optMatch[2], optMatch[3]);
     }
-    // ¿Varias opciones en la misma línea sin salto? Ej: {=París ~Londres ~Berlín}
-    // En ese caso line empieza por "=" y renderOptionLine pinta solo la primera.
-    // Para soportar múltiples en la misma línea, procesamos carácter a carácter.
     if (/[=~]/.test(line)) {
       return renderInlineOptions(line);
     }
@@ -612,7 +688,6 @@ function highlightBraceContent(raw) {
   }).join('\n');
 }
 
-/** Pinta una línea que empieza por = o ~ (con o sin %peso%). */
 function renderOptionLine(lead, marker, content) {
   const cls = marker === '=' ? 'gift-correct' : 'gift-wrong';
 
@@ -638,10 +713,6 @@ function renderOptionLine(lead, marker, content) {
   return html;
 }
 
-/**
- * Pinta opciones inline en una misma línea: {=A ~B ~%50%C #fb}
- * Recorre el texto buscando tokens = o ~ al inicio o tras un espacio.
- */
 function renderInlineOptions(line) {
   let html = '';
   let i = 0;
@@ -654,7 +725,6 @@ function renderInlineOptions(line) {
   while (i < line.length) {
     const ch = line[i];
 
-    // Detectamos inicio de opción: = o ~ que esté al inicio o precedido por espacio
     const isOptionStart =
       (ch === '=' || ch === '~') &&
       (i === 0 || /\s/.test(line[i - 1]));
@@ -666,18 +736,14 @@ function renderInlineOptions(line) {
       const cls = marker === '=' ? 'gift-correct' : 'gift-wrong';
       let j = i + 1;
 
-      // Peso %xx% opcional
       let weight = '';
       const wm = line.slice(j).match(/^(%\s*-?\d+(?:\.\d+)?\s*%)/);
       if (wm) { weight = wm[1]; j += wm[1].length; }
 
-      // Texto de la opción: hasta el siguiente = / ~ precedido de espacio,
-      // o hasta el final de la línea. Paramos también en # feedback.
       let startContent = j;
       while (j < line.length) {
         const c = line[j];
-        if (c === '#') break; // feedback de esta opción
-        // ¿es un nuevo marcador?
+        if (c === '#') break;
         if ((c === '=' || c === '~') && /\s/.test(line[j - 1] || '')) break;
         j++;
       }
@@ -687,7 +753,6 @@ function renderInlineOptions(line) {
       if (weight) html += `<span class="${cls}">${escapeHtmlSafe(weight)}</span>`;
       html += `<span class="${cls}">${escapeHtmlSafe(main)}</span>`;
 
-      // Feedback # (hasta el siguiente = / ~ o fin de línea)
       if (j < line.length && line[j] === '#') {
         let k = j + 1;
         while (k < line.length) {
@@ -711,7 +776,6 @@ function renderInlineOptions(line) {
   return html;
 }
 
-/** Pinta texto plano pero destacando feedback #... si lo hay. */
 function renderPlainWithFeedback(line) {
   const hashIdx = findUnescapedHash(line);
   if (hashIdx === -1) return escapeHtmlSafe(line);
@@ -719,7 +783,6 @@ function renderPlainWithFeedback(line) {
          `<span class="gift-feedback">#${escapeHtmlSafe(line.slice(hashIdx + 1))}</span>`;
 }
 
-/** Busca el primer # no escapado. */
 function findUnescapedHash(str) {
   for (let i = 0; i < str.length; i++) {
     if (str[i] === '#' && (i === 0 || str[i - 1] !== '\\')) return i;
@@ -735,6 +798,7 @@ function syncHighlightScroll() {
 function refreshHighlight() {
   giftHighlight.innerHTML = highlightGift(giftInput.value);
   syncHighlightScroll();
+  runValidation();
 }
 
 giftInput.addEventListener('input', refreshHighlight);
@@ -1249,6 +1313,7 @@ document.getElementById('removeFileBtn').addEventListener('click', () => {
     '<div class="empty-msg">Las preguntas aparecerán aquí después de renderizar.</div>';
   document.getElementById('previewCount').textContent = '0 preguntas';
   setActiveCard(-1);
+  runValidation();
 });
 
 encodingSelect.addEventListener('change', () => {
@@ -1396,6 +1461,7 @@ function renderNow() {
     document.getElementById('output').innerHTML =
       `<div class="alert alert-danger">Error al parsear: ${escapeHtml(err.message)}</div>`;
   }
+  runValidation();
 }
 
 function updateGiftStats() {
@@ -1418,6 +1484,7 @@ document.getElementById('clearBtn').addEventListener('click', () => {
     '<div class="empty-msg">Las preguntas aparecerán aquí después de renderizar.</div>';
   document.getElementById('previewCount').textContent = '0 preguntas';
   setActiveCard(-1);
+  runValidation();
 });
 
 giftInput.addEventListener('input', updateGiftStats);
@@ -1451,11 +1518,344 @@ document.getElementById('downloadSampleBtn').addEventListener('click', () => {
 });
 
 /* =========================================================
-   12) INICIALIZACIÓN
+   12) VALIDADOR GIFT
+   ========================================================= */
+const validationPanel  = document.getElementById('validationPanel');
+const validationHeader = document.getElementById('validationHeader');
+const validationTitle  = document.getElementById('validationTitle');
+const validationBadge  = document.getElementById('validationBadge');
+const validationBody   = document.getElementById('validationBody');
+const validationToggle = document.getElementById('validationToggle');
+
+let validationIssues = [];
+
+validationHeader.addEventListener('click', () => {
+  validationPanel.classList.toggle('collapsed');
+  validationToggle.textContent = validationPanel.classList.contains('collapsed') ? '▶' : '▼';
+});
+
+function validateGIFT(text) {
+  const issues = [];
+  const lines = text.split('\n');
+
+  const isCommentLine = (t) => t.startsWith('//');
+  const isDirective   = (t) => /^\$[A-Z_]+:/.test(t);
+  const isTitleStart  = (t) => /^::/.test(t);
+
+  function scanBraces(line) {
+    const result = [];
+    let inComment = false;
+    for (let j = 0; j < line.length; j++) {
+      const c = line[j];
+      const prev = j > 0 ? line[j - 1] : '';
+      if (!inComment && c === '/' && line[j + 1] === '/' && prev !== '\\') {
+        inComment = true; j++; continue;
+      }
+      if (inComment) continue;
+      if (prev === '\\') continue;
+      if (c === '{' || c === '}') result.push({ ch: c, col: j });
+    }
+    return result;
+  }
+
+  // 1) Llaves balanceadas
+  let depth = 0;
+  let openLine = -1, openCol = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (isCommentLine(t)) continue;
+    for (const b of scanBraces(lines[i])) {
+      if (b.ch === '{') {
+        depth++;
+        if (depth === 1) { openLine = i + 1; openCol = b.col + 1; }
+      } else {
+        depth--;
+        if (depth < 0) {
+          issues.push({
+            severity: 'err', line: i + 1, col: b.col + 1,
+            msg: 'Llave de cierre "}" sin una "{" de apertura.',
+            rule: 'llaves'
+          });
+          depth = 0;
+        }
+      }
+    }
+  }
+  if (depth > 0) {
+    issues.push({
+      severity: 'err', line: openLine, col: openCol,
+      msg: `Llave "{" sin cerrar (faltan ${depth} "}").`,
+      rule: 'llaves'
+    });
+  }
+
+  // 2) Títulos
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!isTitleStart(t)) continue;
+    const m = t.match(/^::([^:\n]*)::/);
+    if (!m) {
+      issues.push({
+        severity: 'err', line: i + 1, col: 1,
+        msg: 'Título mal formado o sin cerrar. Formato esperado: ::Título::',
+        rule: 'titulo'
+      });
+      continue;
+    }
+    if (m[1].trim() === '') {
+      issues.push({
+        severity: 'warn', line: i + 1, col: 1,
+        msg: 'Título vacío (::::). Dale un nombre o quita el título.',
+        rule: 'titulo'
+      });
+    }
+    const after = t.slice(m[0].length);
+    if (/^:/.test(after)) {
+      issues.push({
+        severity: 'warn', line: i + 1, col: m[0].length + 1,
+        msg: 'Hay ":" de más justo después del título.',
+        rule: 'titulo'
+      });
+    }
+  }
+
+  // 3) Preguntas con bloque de respuesta válido
+  const titleMatches = [];
+  {
+    const re = /^::[^:\n]*::/gm;
+    let mm;
+    while ((mm = re.exec(text)) !== null) titleMatches.push({ index: mm.index, length: mm[0].length });
+  }
+
+  const questionRanges = [];
+  if (titleMatches.length > 0) {
+    for (let k = 0; k < titleMatches.length; k++) {
+      const start = titleMatches[k].index;
+      const end = k + 1 < titleMatches.length ? titleMatches[k + 1].index : text.length;
+      questionRanges.push({ start, end });
+    }
+  } else if (text.trim()) {
+    questionRanges.push({ start: 0, end: text.length });
+  }
+
+  for (const r of questionRanges) {
+    const block = text.slice(r.start, r.end);
+    const lineStart = text.slice(0, r.start).split('\n').length;
+
+    const braceMatch = findFirstBalancedBrace(block);
+    if (!braceMatch) {
+      issues.push({
+        severity: 'err', line: lineStart, col: 1,
+        msg: 'Pregunta sin bloque de respuesta { ... }. Toda pregunta GIFT necesita un bloque con =, ~ o TRUE/FALSE.',
+        rule: 'pregunta'
+      });
+      continue;
+    }
+
+    const content = braceMatch.content;
+    const hasOption = /[=~]/.test(content) || /\b(TRUE|FALSE|T|F)\b/i.test(content);
+    if (!hasOption) {
+      const abs = r.start + braceMatch.index;
+      const line = text.slice(0, abs).split('\n').length;
+      const col = abs - text.lastIndexOf('\n', abs - 1);
+      issues.push({
+        severity: 'err', line, col,
+        msg: 'Bloque { ... } sin ninguna opción válida (=, ~ o TRUE/FALSE).',
+        rule: 'pregunta'
+      });
+      continue;
+    }
+
+    const optRegex = /([=~])([^=~\n]*)/g;
+    let om;
+    while ((om = optRegex.exec(content)) !== null) {
+      const marker = om[1];
+      const raw = om[2].trim();
+      const withoutWeight = raw.replace(/^%\s*-?\d+(?:\.\d+)?\s*%\s*/, '');
+      const withoutFb = withoutWeight.split('#')[0].trim();
+      if (withoutFb === '') {
+        const abs = r.start + braceMatch.index + 1 + om.index;
+        const line = text.slice(0, abs).split('\n').length;
+        const col = abs - text.lastIndexOf('\n', abs - 1);
+        issues.push({
+          severity: 'warn', line, col,
+          msg: `Opción "${marker}" vacía. Dale un texto o elimínala.`,
+          rule: 'opciones'
+        });
+      }
+    }
+  }
+
+  // 4) Comentarios // inline
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t || isCommentLine(t)) continue;
+
+    let insideBrace = false;
+    for (let j = 0; j < line.length; j++) {
+      const c = line[j];
+      const prev = j > 0 ? line[j - 1] : '';
+      if (prev === '\\') continue;
+      if (c === '{') { insideBrace = true; continue; }
+      if (c === '}') { insideBrace = false; continue; }
+      if (insideBrace) continue;
+      if (c === '/' && line[j + 1] === '/' && prev !== ':') {
+        if (j > 0 && /\s/.test(prev)) {
+          issues.push({
+            severity: 'warn', line: i + 1, col: j + 1,
+            msg: 'Comentario "//" dentro de una línea de contenido. En GIFT los comentarios deben ir en su propia línea empezando por //.',
+            rule: 'comentario'
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  // 5) Directivas mal formadas
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t.startsWith('$')) continue;
+    if (!/^\$[A-Z_]+:\s*\S/.test(t)) {
+      issues.push({
+        severity: 'warn', line: i + 1, col: 1,
+        msg: 'Directiva "$..." mal formada. Formato esperado: $CATEGORY: nombre o $NAME: valor.',
+        rule: 'directiva'
+      });
+    }
+  }
+
+  // 6) Falta de línea en blanco entre preguntas
+  for (let i = 1; i < lines.length; i++) {
+    const prevTrim = lines[i - 1].trim();
+    const currTrim = lines[i].trim();
+    if (!prevTrim || !currTrim) continue;
+    if (isCommentLine(prevTrim) || isCommentLine(currTrim)) continue;
+    if (isDirective(prevTrim)) continue;
+    if (isTitleStart(currTrim) && prevTrim.endsWith('}')) {
+      issues.push({
+        severity: 'warn', line: i + 1, col: 1,
+        msg: 'Falta una línea en blanco entre la pregunta anterior y este título. Moodle espera una separación.',
+        rule: 'separacion'
+      });
+    }
+  }
+
+  // 7) Escapes innecesarios
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t || isCommentLine(t)) continue;
+    for (let j = 0; j < line.length - 1; j++) {
+      if (line[j] === '\\') {
+        const next = line[j + 1];
+        if (!'=~#{}\\:'.includes(next)) {
+          issues.push({
+            severity: 'warn', line: i + 1, col: j + 1,
+            msg: `Carácter "\\${next}" escapado innecesariamente (no es un carácter especial de GIFT).`,
+            rule: 'escape'
+          });
+        }
+        j++;
+      }
+    }
+  }
+
+  issues.sort((a, b) => a.line - b.line || a.col - b.col);
+  return issues;
+}
+
+function findFirstBalancedBrace(str) {
+  let start = -1, depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+    const prev = i > 0 ? str[i - 1] : '';
+    if (prev === '\\') continue;
+    if (c === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (c === '}') {
+      depth--;
+      if (depth === 0 && start !== -1) {
+        return { index: start, content: str.slice(start + 1, i) };
+      }
+    }
+  }
+  return null;
+}
+
+function renderValidation(issues) {
+  validationIssues = issues;
+  validationBody.innerHTML = '';
+
+  const errCount = issues.filter(i => i.severity === 'err').length;
+  const warnCount = issues.filter(i => i.severity === 'warn').length;
+
+  validationPanel.classList.remove('valid', 'invalid', 'warnings-only');
+  if (errCount > 0) {
+    validationPanel.classList.add('invalid');
+    validationBadge.className = 'v-badge err';
+    validationBadge.textContent = errCount + ' err' + (warnCount ? ' · ' + warnCount + ' warn' : '');
+    validationTitle.textContent = '❌ Errores detectados';
+  } else if (warnCount > 0) {
+    validationPanel.classList.add('warnings-only');
+    validationBadge.className = 'v-badge warn';
+    validationBadge.textContent = warnCount + ' warn';
+    validationTitle.textContent = '⚠️ Avisos';
+  } else {
+    validationPanel.classList.add('valid');
+    validationBadge.className = 'v-badge ok';
+    validationBadge.textContent = 'OK';
+    validationTitle.textContent = '✅ Sin problemas detectados';
+  }
+
+  if (issues.length === 0) {
+    validationBody.innerHTML = '<div class="v-empty">No se han detectado errores ni avisos.</div>';
+    return;
+  }
+
+  issues.forEach((iss, idx) => {
+    const div = document.createElement('div');
+    div.className = 'v-item ' + iss.severity;
+    div.dataset.idx = idx;
+    div.innerHTML = `
+      <span class="v-pos">L${iss.line}:${iss.col}</span>
+      <span class="v-msg">${escapeHtmlSafe(iss.msg)}<span class="v-rule">${iss.rule}</span></span>
+    `;
+    div.addEventListener('click', () => {
+      const lines = giftInput.value.split('\n');
+      let offset = 0;
+      for (let i = 0; i < iss.line - 1 && i < lines.length; i++) {
+        offset += lines[i].length + 1;
+      }
+      offset += Math.max(0, (iss.col || 1) - 1);
+      if (split.classList.contains('mode-preview')) {
+        showToast('🔗 Línea ' + iss.line + ': ' + iss.msg);
+        return;
+      }
+      giftInput.focus();
+      giftInput.setSelectionRange(offset, offset);
+      scrollTextareaToChar(giftInput, offset);
+      editorWrap.classList.add('flash');
+      setTimeout(() => editorWrap.classList.remove('flash'), 600);
+    });
+    validationBody.appendChild(div);
+  });
+}
+
+function runValidation() {
+  const issues = validateGIFT(giftInput.value);
+  renderValidation(issues);
+}
+
+/* =========================================================
+   13) INICIALIZACIÓN
    ========================================================= */
 document.addEventListener('DOMContentLoaded', () => {
   refreshHighlight();
   updateGiftStats();
+  runValidation();
 });
 </script>
 </body>
