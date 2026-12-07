@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Visualizador GIFT - Moodle</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+  html, body { height: 100%; }
+  body {
+    background: #eef2f6;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ---------- Barra superior ---------- */
+  .topbar {
+    flex: 0 0 auto;
+    background: white;
+    border-bottom: 1px solid #d6dee6;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    padding: 0.6rem 1rem;
+  }
+  .topbar .brand {
+    font-weight: 700;
+    color: #1a5490;
+    white-space: nowrap;
+  }
+
+  /* ---------- Contenedor principal ---------- */
+  .main-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0.75rem 1rem;
+  }
+
+  /* ---------- Layout de columnas con 3 modos ---------- */
+  .split {
+    display: grid;
+    gap: 1rem;
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: 1fr 1fr;
+  }
+  .split.mode-editor  { grid-template-columns: 1fr; }
+  .split.mode-editor .preview-panel { display: none; }
+  .split.mode-preview { grid-template-columns: 1fr; }
+  .split.mode-preview .editor-panel { display: none; }
+  .split.mode-both    { grid-template-columns: 1fr 1fr; }
+
+  @media (max-width: 900px) {
+    .split.mode-both {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+  }
+
+  /* ---------- Paneles ---------- */
+  .panel {
+    background: white;
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.07);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid #e6ecf2;
+    background: #f8fafc;
+    font-weight: 600;
+    color: #1a5490;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+  }
+  .panel-header .badge-soft {
+    background: #e7f1ff;
+    color: #1a5490;
+    font-weight: 600;
+  }
+  .panel-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 1rem;
+  }
+  .panel-body.editor-body {
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- Editor ---------- */
+  #giftInput {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    resize: none;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    padding: 0.75rem;
+    border: 1px solid #cfd8e3;
+    border-radius: 8px;
+    line-height: 1.45;
+    transition: box-shadow 0.15s, border-color 0.15s, background 0.15s;
+  }
+  #giftInput.flash {
+    box-shadow: 0 0 0 3px rgba(26,84,144,0.25);
+  }
+  #giftInput.dragover {
+    border: 2px dashed #1a5490;
+    background: #eef5fc;
+  }
+
+  /* Resaltado del panel editor al arrastrar fichero */
+  .editor-panel.drag-active {
+    outline: 3px dashed #1a5490;
+    outline-offset: -6px;
+    background: #eef5fc;
+  }
+  .editor-panel.drag-active .panel-body {
+    background: #eef5fc;
+  }
+
+  /* ---------- Overlay drop ---------- */
+  .drop-overlay {
+    position: fixed; inset: 0;
+    background: rgba(26,84,144,0.55);
+    color: white;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    z-index: 2000;
+    font-size: 1.4rem;
+    font-weight: 600;
+    pointer-events: none;
+    backdrop-filter: blur(2px);
+    text-align: center;
+    padding: 1rem;
+  }
+  .drop-overlay.show { display: flex; }
+  .drop-overlay .icon { font-size: 3.5rem; margin-bottom: 0.5rem; }
+  .drop-overlay .sub {
+    font-size: 0.95rem;
+    font-weight: 400;
+    opacity: 0.9;
+    margin-top: 0.4rem;
+  }
+
+  /* ---------- Info fichero ---------- */
+  #fileInfo { display: none; }
+  #fileInfo.visible { display: inline-flex; }
+
+  /* ---------- Tarjetas de preguntas ---------- */
+  .question-card {
+    border: 1px solid #e3e9f0;
+    border-left: 4px solid #1a5490;
+    border-radius: 8px;
+    background: #fbfcfe;
+    margin-bottom: 1rem;
+    overflow: hidden;
+    transition: box-shadow 0.15s, border-color 0.15s;
+    cursor: pointer;
+  }
+  .question-card:hover {
+    border-left-color: #28a745;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+  .question-card.active {
+    border-left-color: #ff9800;
+    box-shadow: 0 0 0 3px rgba(255,152,0,0.25);
+  }
+  .question-card .q-head {
+    padding: 0.5rem 0.9rem;
+    background: #f1f5fa;
+    border-bottom: 1px solid #e3e9f0;
+    font-weight: 600;
+    color: #1a5490;
+    font-size: 0.92rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .question-card .q-head .q-title-badge {
+    background: #dfe9f5;
+    color: #143c6b;
+    font-weight: 500;
+    font-size: 0.78rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+  }
+  .question-card .q-head .q-locate {
+    margin-left: auto;
+    font-size: 0.78rem;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid #c4d0dc;
+    background: white;
+    border-radius: 999px;
+    color: #1a5490;
+    cursor: pointer;
+    line-height: 1;
+  }
+  .question-card .q-head .q-locate:hover {
+    background: #e7f1ff;
+    border-color: #1a5490;
+  }
+  .question-card .q-body {
+    padding: 0.9rem 1rem;
+  }
+  .q-statement {
+    white-space: pre-wrap;
+    margin-bottom: 0.75rem;
+    line-height: 1.5;
+  }
+
+  /* ---------- Opciones ---------- */
+  .option {
+    display: block;
+    padding: 0.45rem 0.6rem;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-bottom: 0.25rem;
+    border: 1px solid transparent;
+    transition: background 0.12s, border-color 0.12s;
+    line-height: 1.4;
+  }
+  .option:hover { background: #eef2f6; }
+  .option input { margin-right: 0.5rem; }
+  .option.correct {
+    background: #d4edda;
+    border-color: #b6e2c1;
+    color: #155724;
+    font-weight: 600;
+  }
+  .option.incorrect {
+    background: #f8d7da;
+    border-color: #f1b9bd;
+    color: #721c24;
+  }
+  .option .opt-feedback {
+    margin-top: 0.4rem;
+    font-size: 0.82rem;
+    padding: 0.35rem 0.5rem;
+    background: #fff8e1;
+    color: #7a5b00;
+    border-radius: 5px;
+    font-weight: normal;
+  }
+
+  /* ---------- Verdadero/Falso ---------- */
+  .tf-group { display: flex; gap: 0.6rem; }
+  .tf-btn {
+    flex: 1;
+    padding: 0.6rem;
+    border: 2px solid #cfd8e3;
+    background: white;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    transition: all 0.15s;
+    color: #2c3e50;
+  }
+  .tf-btn:hover { border-color: #1a5490; }
+  .tf-btn.correct-choice { background: #d4edda; border-color: #28a745; color: #155724; font-weight: 600; }
+  .tf-btn.wrong-choice   { background: #f8d7da; border-color: #dc3545; color: #721c24; }
+  .tf-btn.reveal-correct { background: #d4edda; border-color: #28a745; }
+
+  /* ---------- Feedback general / resultado ---------- */
+  .general-feedback {
+    margin-top: 0.6rem;
+    font-size: 0.85rem;
+    padding: 0.5rem 0.75rem;
+    background: #e7f1ff;
+    color: #004085;
+    border-radius: 6px;
+  }
+  .q-result {
+    margin-top: 0.6rem;
+    font-size: 0.88rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: 6px;
+  }
+
+  .empty-msg {
+    text-align: center;
+    color: #8a98a8;
+    padding: 3rem 1rem;
+    font-style: italic;
+  }
+
+  /* ---------- Toast ---------- */
+  #syncToast {
+    position: fixed;
+    bottom: 1rem;
+    right: 1rem;
+    z-index: 1080;
+    background: #1a5490;
+    color: white;
+    padding: 0.5rem 0.9rem;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+    max-width: 80vw;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  }
+  #syncToast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- ===================== BARRA SUPERIOR ===================== -->
+<header class="topbar">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+
+    <span class="brand me-2">📝 Visualizador GIFT</span>
+
+    <label class="btn btn-primary btn-sm mb-0">
+      📂 Cargar archivo
+      <input type="file" id="fileInput" accept=".txt,.gift,.gift.txt,text/plain" hidden>
+    </label>
+
+    <select id="encodingSelect" class="form-select form-select-sm" style="width:auto" title="Codificación">
+      <option value="utf-8">UTF-8</option>
+      <option value="iso-8859-1">ISO-8859-1</option>
+      <option value="windows-1252">Windows-1252</option>
+    </select>
+
+    <span id="fileInfo" class="badge bg-success align-items-center gap-2" style="font-weight:500">
+      <span id="fileName"></span>
+      <span id="fileSize" class="opacity-75"></span>
+      <button class="btn-close btn-close-white ms-1" id="removeFileBtn" title="Quitar" style="font-size:.6rem"></button>
+    </span>
+
+    <span class="vr d-none d-md-inline"></span>
+
+    <button id="parseBtn" class="btn btn-success btn-sm">▶ Renderizar</button>
+    <button id="clearBtn" class="btn btn-outline-secondary btn-sm">Limpiar</button>
+    <button id="downloadSampleBtn" class="btn btn-outline-secondary btn-sm">⬇ Ejemplo</button>
+
+    <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Modo de visualización">
+      <input type="radio" class="btn-check" name="viewMode" id="modeEditor" value="editor" autocomplete="off">
+      <label class="btn btn-outline-primary" for="modeEditor" title="Mostrar solo el editor GIFT">📝 Solo entrada</label>
+
+      <input type="radio" class="btn-check" name="viewMode" id="modePreview" value="preview" autocomplete="off">
+      <label class="btn btn-outline-primary" for="modePreview" title="Mostrar solo la vista previa">👁 Solo vista previa</label>
+
+      <input type="radio" class="btn-check" name="viewMode" id="modeBoth" value="both" autocomplete="off" checked>
+      <label class="btn btn-outline-primary" for="modeBoth" title="Mostrar ambos paneles">⬌ Ambos</label>
+    </div>
+
+  </div>
+</header>
+
+<!-- ===================== CONTENIDO PRINCIPAL ===================== -->
+<main class="main-wrap">
+  <div class="split mode-both" id="split">
+
+    <section class="panel editor-panel">
+      <div class="panel-header">
+        <span>Entrada GIFT</span>
+        <span class="badge badge-soft" id="giftStats">—</span>
+      </div>
+      <div class="panel-body editor-body">
+        <textarea id="giftInput" spellcheck="false"
+          placeholder="Pega aquí tus preguntas GIFT, arrastra un fichero .txt / .gift, o usa 'Cargar archivo'..."></textarea>
+      </div>
+    </section>
+
+    <section class="panel preview-panel">
+      <div class="panel-header">
+        <span>Vista previa interactiva</span>
+        <span class="badge badge-soft" id="previewCount">0 preguntas</span>
+      </div>
+      <div class="panel-body" id="output">
+        <div class="empty-msg">Las preguntas aparecerán aquí después de renderizar.</div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- Overlay de drop -->
+<div id="dropOverlay" class="drop-overlay">
+  <div class="icon">📥</div>
+  <div>Suelta el fichero GIFT aquí</div>
+  <div class="sub">Se añadirá al editor y se renderizará automáticamente</div>
+</div>
+
+<!-- Toast -->
+<div id="syncToast">🔗 Sincronizado</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+/* =========================================================
+   1) MODO DE VISUALIZACIÓN
+   ========================================================= */
+const split = document.getElementById('split');
+function setViewMode(mode) {
+  split.classList.remove('mode-editor', 'mode-preview', 'mode-both');
+  split.classList.add('mode-' + mode);
+}
+document.querySelectorAll('input[name="viewMode"]').forEach(radio => {
+  radio.addEventListener('change', () => {
+    if (radio.checked) setViewMode(radio.value);
+  });
+});
+
+/* =========================================================
+   2) ESTADO
+   ========================================================= */
+let currentQuestions = [];
+let activeQuestionIdx = -1;
+
+/* =========================================================
+   3) TOAST
+   ========================================================= */
+const syncToast = document.getElementById('syncToast');
+let toastTimer = null;
+function showToast(msg) {
+  syncToast.textContent = msg;
+  syncToast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => syncToast.classList.remove('show'), 1600);
+}
+
+/* =========================================================
+   4) PARSER GIFT CON OFFSETS
+   ========================================================= */
+function preprocessGIFT(raw) {
+  let text = raw.replace(/\r\n?/g, '\n');
+  const lines = text.split('\n');
+  const kept = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) { kept.push(''); continue; }
+    if (t.startsWith('//')) continue;
+    if (/^\$[A-Z_]+:/.test(t)) continue;
+    kept.push(line);
+  }
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * Devuelve bloques con offsets absolutos sobre el texto ORIGINAL,
+ * para que selectionStart/selectionEnd apunten al textarea.
+ */
+function splitIntoBlocksWithOffsets(originalText) {
+  const titleRegex = /^::[^:\n]+::/gm;
+  const positions = [];
+  let m;
+  while ((m = titleRegex.exec(originalText)) !== null) positions.push(m.index);
+
+  if (positions.length > 0) {
+    const blocks = [];
+    for (let i = 0; i < positions.length; i++) {
+      const start = positions[i];
+      const end = i + 1 < positions.length ? positions[i + 1] : originalText.length;
+      blocks.push({ text: originalText.slice(start, end), start, end });
+    }
+    return blocks;
+  }
+  // Fallback sin títulos: párrafos separados por línea en blanco
+  const blocks = [];
+  const re = /[^\n]+(?:\n(?!\s*\n)[^\n]+)*/g;
+  let match;
+  while ((match = re.exec(originalText)) !== null) {
+    if (match[0].trim()) {
+      blocks.push({ text: match[0], start: match.index, end: match.index + match[0].length });
+    }
+  }
+  return blocks;
+}
+
+function parseGIFTWithOffsets(rawText) {
+  const blocks = splitIntoBlocksWithOffsets(rawText);
+  const questions = [];
+  for (const b of blocks) {
+    const cleaned = preprocessGIFT(b.text);
+    if (!cleaned) continue;
+    const q = parseQuestionBlock(cleaned);
+    if (q) {
+      q.blockStart = b.start;
+      q.blockEnd = b.end;
+      questions.push(q);
+    }
+  }
+  return questions;
+}
+
+function parseQuestionBlock(block) {
+  let title = null, rest = block;
+  const titleMatch = rest.match(/^::([^:\n]+)::\s*([\s\S]*)$/);
+  if (titleMatch) { title = titleMatch[1].trim(); rest = titleMatch[2]; }
+
+  let generalFeedback = null;
+  const gfMatch = rest.match(/####\s*([\s\S]*)$/);
+  if (gfMatch) {
+    generalFeedback = gfMatch[1].trim();
+    rest = rest.slice(0, gfMatch.index).trim();
+  }
+
+  // Verdadero/Falso
+  const tfRegex = /\{\s*(TRUE|FALSE|T|F)\b([^}]*)\}/i;
+  const tfMatch = rest.match(tfRegex);
+  if (tfMatch) {
+    const answer = tfMatch[1].toUpperCase().startsWith('T');
+    const feedbackText = tfMatch[2].replace(/^[#\s]+/, '').trim();
+    const statement = (rest.slice(0, tfMatch.index) + rest.slice(tfMatch.index + tfMatch[0].length)).trim();
+    return {
+      type: 'truefalse', title,
+      statement: cleanText(statement),
+      answer,
+      feedback: feedbackText || null,
+      generalFeedback
+    };
+  }
+
+  // Opción múltiple / respuesta corta
+  const braceStart = rest.indexOf('{');
+  const braceEnd = rest.lastIndexOf('}');
+  if (braceStart !== -1 && braceEnd > braceStart) {
+    const statement = rest.slice(0, braceStart).trim();
+    const optionsRaw = rest.slice(braceStart + 1, braceEnd);
+    const trailing = rest.slice(braceEnd + 1).trim();
+
+    const isShortAnswer = /^\s*=[^=~]+$/.test(optionsRaw) && !optionsRaw.includes('~');
+    if (isShortAnswer) {
+      const ansMatch = optionsRaw.match(/^\s*=\s*([\s\S]+?)\s*$/);
+      return {
+        type: 'shortanswer', title,
+        statement: cleanText(statement + (trailing ? '\n' + trailing : '')),
+        answer: ansMatch ? ansMatch[1].trim() : '',
+        generalFeedback
+      };
+    }
+
+    const options = parseOptions(optionsRaw);
+    if (options.length > 0) {
+      return {
+        type: 'multichoice', title,
+        statement: cleanText(statement + (trailing ? '\n' + trailing : '')),
+        options, generalFeedback
+      };
+    }
+  }
+
+  return { type: 'unknown', title, statement: cleanText(rest), generalFeedback };
+}
+
+function parseOptions(raw) {
+  const options = [];
+  const text = raw.replace(/^\s+/, '').replace(/\s+$/, '');
+  const lines = text.split('\n');
+  const chunks = [];
+  for (const rawLine of lines) {
+    const trimmed = rawLine.replace(/\r$/, '').trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('=') || trimmed.startsWith('~')) {
+      chunks.push({ marker: trimmed[0], content: trimmed.slice(1).trim() });
+    } else if (chunks.length > 0) {
+      chunks[chunks.length - 1].content += '\n' + trimmed;
+    }
+  }
+  for (const c of chunks) {
+    const isCorrect = c.marker === '=';
+    let content = c.content;
+    let feedback = null;
+    const hashIdx = content.indexOf('#');
+    if (hashIdx !== -1) {
+      feedback = content.slice(hashIdx + 1).trim();
+      content = content.slice(0, hashIdx).trim();
+    }
+    let weight = isCorrect ? 100 : 0;
+    const pctMatch = content.match(/^%(-?\d+(?:\.\d+)?)%\s*([\s\S]*)$/);
+    if (pctMatch) { weight = parseFloat(pctMatch[1]); content = pctMatch[2].trim(); }
+    content = content.replace(/\s+/g, ' ').trim();
+    if (content) options.push({
+      text: content,
+      correct: isCorrect || weight > 0,
+      feedback,
+      weight
+    });
+  }
+  return options;
+}
+
+function cleanText(t) {
+  return t.replace(/\r\n/g, '\n').trim();
+}
+
+/* =========================================================
+   5) RENDERIZADO DE PREGUNTAS
+   ========================================================= */
+function renderQuestions(questions) {
+  const output = document.getElementById('output');
+  output.innerHTML = '';
+  document.getElementById('previewCount').textContent =
+    questions.length + (questions.length === 1 ? ' pregunta' : ' preguntas');
+
+  if (questions.length === 0) {
+    output.innerHTML = '<div class="empty-msg">No se detectaron preguntas válidas.</div>';
+    return;
+  }
+
+  questions.forEach((q, idx) => {
+    const card = document.createElement('div');
+    card.className = 'question-card';
+    card.dataset.qidx = idx;
+
+    const titleBadge = q.title
+      ? `<span class="q-title-badge">${escapeHtml(q.title)}</span>` : '';
+    let html = `<div class="q-head">
+      <span>Pregunta ${idx + 1}</span>${titleBadge}
+      <button class="q-locate" title="Ir al bloque GIFT en el editor" data-locate="${idx}">🔗</button>
+    </div><div class="q-body">`;
+
+    if (q.type === 'truefalse') {
+      html += `<div class="q-statement">${escapeHtml(q.statement)}</div>
+        <div class="tf-group">
+          <button class="tf-btn" data-q="${idx}" data-val="true">Verdadero</button>
+          <button class="tf-btn" data-q="${idx}" data-val="false">Falso</button>
+        </div>
+        <div class="q-result" id="fb-${idx}"></div>`;
+    } else if (q.type === 'multichoice') {
+      html += `<div class="q-statement">${escapeHtml(q.statement)}</div>`;
+      q.options.forEach((opt, i) => {
+        html += `<label class="option" id="opt-${idx}-${i}">
+          <input type="checkbox" data-q="${idx}" data-i="${i}" data-correct="${opt.correct}">
+          ${escapeHtml(opt.text)}
+        </label>`;
+      });
+      html += `<div class="q-result" id="fb-${idx}"></div>`;
+    } else if (q.type === 'shortanswer') {
+      html += `<div class="q-statement">${escapeHtml(q.statement)}</div>
+        <div class="input-group input-group-sm">
+          <input type="text" class="form-control" id="short-${idx}" placeholder="Escribe tu respuesta...">
+          <button class="btn btn-primary" data-short="${idx}">Comprobar</button>
+        </div>
+        <div class="q-result" id="fb-${idx}"></div>`;
+    } else {
+      html += `<div class="q-statement">${escapeHtml(q.statement)}</div>`;
+    }
+
+    if (q.generalFeedback) {
+      html += `<div class="general-feedback">💡 ${escapeHtml(q.generalFeedback)}</div>`;
+    }
+
+    html += '</div>';
+    card.innerHTML = html;
+    output.appendChild(card);
+  });
+
+  attachQuestionListeners(questions);
+  attachSyncListeners();
+}
+
+function attachQuestionListeners(questions) {
+  document.querySelectorAll('.tf-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = +btn.dataset.q;
+      const val = btn.dataset.val === 'true';
+      const q = questions[idx];
+      const group = btn.closest('.tf-group');
+      group.querySelectorAll('.tf-btn').forEach(b => {
+        b.classList.remove('correct-choice', 'wrong-choice', 'reveal-correct');
+        b.disabled = true;
+      });
+      const ok = val === q.answer;
+      btn.classList.add(ok ? 'correct-choice' : 'wrong-choice');
+      if (!ok) {
+        const c = group.querySelector(`[data-val="${q.answer}"]`);
+        if (c) c.classList.add('reveal-correct');
+      }
+      const fb = document.getElementById('fb-' + idx);
+      fb.textContent = ok ? '✅ ¡Correcto!' : `❌ Incorrecto. La respuesta correcta es ${q.answer ? 'Verdadero' : 'Falso'}.`;
+      fb.className = 'q-result ' + (ok ? 'bg-success-subtle text-success-emphasis' : 'bg-danger-subtle text-danger-emphasis');
+      if (q.feedback) fb.textContent += ' ' + q.feedback;
+    });
+  });
+
+  document.querySelectorAll('.option input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', (e) => {
+      e.stopPropagation();
+      const idx = +cb.dataset.q, i = +cb.dataset.i;
+      const q = questions[idx];
+      const label = cb.closest('.option');
+      const correct = cb.dataset.correct === 'true';
+      if (cb.checked) {
+        label.classList.add(correct ? 'correct' : 'incorrect');
+        if (q.options[i].feedback) {
+          const f = document.createElement('div');
+          f.className = 'opt-feedback';
+          f.textContent = q.options[i].feedback;
+          label.appendChild(f);
+        }
+      } else {
+        label.classList.remove('correct', 'incorrect');
+        label.querySelectorAll('.opt-feedback').forEach(e2 => e2.remove());
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-short]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = +btn.dataset.short;
+      const q = questions[idx];
+      const input = document.getElementById('short-' + idx);
+      const fb = document.getElementById('fb-' + idx);
+      const ok = input.value.trim().toLowerCase() === q.answer.toLowerCase();
+      fb.textContent = ok ? '✅ ¡Correcto!' : `❌ Incorrecto. Respuesta esperada: ${q.answer}`;
+      fb.className = 'q-result ' + (ok ? 'bg-success-subtle text-success-emphasis' : 'bg-danger-subtle text-danger-emphasis');
+    });
+  });
+}
+
+/* =========================================================
+   6) SINCRONIZACIÓN EDITOR <-> PREVIEW
+   ========================================================= */
+const giftInput = document.getElementById('giftInput');
+
+function setActiveCard(idx) {
+  document.querySelectorAll('.question-card.active').forEach(c => c.classList.remove('active'));
+  if (idx >= 0) {
+    const card = document.querySelector(`.question-card[data-qidx="${idx}"]`);
+    if (card) card.classList.add('active');
+  }
+  activeQuestionIdx = idx;
+}
+
+function focusGiftBlock(idx) {
+  const q = currentQuestions[idx];
+  if (!q || q.blockStart == null) return;
+
+  if (split.classList.contains('mode-preview')) {
+    showToast('🔗 Bloque GIFT: líneas ' + lineOf(q.blockStart) + '–' + lineOf(q.blockEnd));
+    return;
+  }
+
+  giftInput.focus();
+  giftInput.setSelectionRange(q.blockStart, q.blockEnd);
+
+  const lineHeight = parseFloat(getComputedStyle(giftInput).lineHeight) || 18;
+  const textBefore = giftInput.value.slice(0, q.blockStart);
+  const lineIndex = textBefore.split('\n').length - 1;
+  const target = Math.max(0, lineIndex * lineHeight - giftInput.clientHeight * 0.25);
+  giftInput.scrollTop = target;
+
+  giftInput.classList.add('flash');
+  setTimeout(() => giftInput.classList.remove('flash'), 600);
+
+  showToast('🔗 Pregunta ' + (idx + 1) + ' localizada (línea ' + (lineIndex + 1) + ')');
+}
+
+function lineOf(pos) {
+  return giftInput.value.slice(0, pos).split('\n').length;
+}
+
+function questionAtOffset(pos) {
+  for (let i = 0; i < currentQuestions.length; i++) {
+    const q = currentQuestions[i];
+    if (q.blockStart <= pos && pos <= q.blockEnd) return i;
+  }
+  return -1;
+}
+
+function attachSyncListeners() {
+  // Clic en tarjeta → seleccionar bloque GIFT
+  document.querySelectorAll('.question-card').forEach(card => {
+    card.addEventListener('click', (e) => {
+      const isControl = e.target.closest('input, .option, .tf-btn, .input-group, .q-locate');
+      if (isControl && !e.target.closest('[data-locate]')) return;
+      const idx = +card.dataset.qidx;
+      setActiveCard(idx);
+      focusGiftBlock(idx);
+    });
+  });
+
+  // Botón 🔗 de cada tarjeta
+  document.querySelectorAll('[data-locate]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = +btn.dataset.locate;
+      setActiveCard(idx);
+      focusGiftBlock(idx);
+    });
+  });
+
+  // Al mover el cursor en el editor, resaltar tarjeta
+  giftInput.addEventListener('click', handleEditorCursor);
+  giftInput.addEventListener('keyup', handleEditorCursor);
+}
+
+function handleEditorCursor() {
+  if (currentQuestions.length === 0) return;
+  const pos = giftInput.selectionStart;
+  const idx = questionAtOffset(pos);
+  if (idx !== activeQuestionIdx) {
+    setActiveCard(idx);
+    if (idx >= 0 && !split.classList.contains('mode-editor')) {
+      const card = document.querySelector(`.question-card[data-qidx="${idx}"]`);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+}
+
+/* =========================================================
+   7) UTILIDADES
+   ========================================================= */
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+/* =========================================================
+   8) CARGA DE FICHERO (botón + codificación)
+   ========================================================= */
+const fileInput = document.getElementById('fileInput');
+const fileInfo = document.getElementById('fileInfo');
+const fileNameEl = document.getElementById('fileName');
+const fileSizeEl = document.getElementById('fileSize');
+const encodingSelect = document.getElementById('encodingSelect');
+let lastLoadedFile = null;
+
+function showFileInfo(name, size) {
+  fileNameEl.textContent = '📄 ' + name;
+  fileSizeEl.textContent = '(' + formatSize(size) + ')';
+  fileInfo.classList.add('visible');
+}
+function hideFileInfo() {
+  fileInfo.classList.remove('visible');
+  fileNameEl.textContent = '';
+  fileSizeEl.textContent = '';
+}
+
+function readFileAsText(file, encoding) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve(e.target.result);
+    reader.onerror = () => reject(reader.error || new Error('read error'));
+    reader.readAsText(file, encoding || 'utf-8');
+  });
+}
+
+async function loadFile(file) {
+  if (!file) return;
+  lastLoadedFile = file;
+  try {
+    let text = await readFileAsText(file, encodingSelect.value);
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    giftInput.value = text;
+    showFileInfo(file.name, file.size);
+    updateGiftStats();
+    renderNow();
+  } catch (err) {
+    alert('Error al leer el archivo: ' + (err.message || 'desconocido'));
+  }
+}
+
+fileInput.addEventListener('change', (e) => {
+  if (e.target.files[0]) loadFile(e.target.files[0]);
+  fileInput.value = '';
+});
+
+document.getElementById('removeFileBtn').addEventListener('click', () => {
+  giftInput.value = '';
+  lastLoadedFile = null;
+  hideFileInfo();
+  updateGiftStats();
+  document.getElementById('output').innerHTML =
+    '<div class="empty-msg">Las preguntas aparecerán aquí después de renderizar.</div>';
+  document.getElementById('previewCount').textContent = '0 preguntas';
+  setActiveCard(-1);
+});
+
+encodingSelect.addEventListener('change', () => {
+  if (lastLoadedFile) loadFile(lastLoadedFile);
+});
+
+/* =========================================================
+   9) DRAG & DROP
+   ========================================================= */
+const dropOverlay = document.getElementById('dropOverlay');
+const editorPanel = document.querySelector('.editor-panel');
+let dragCounter = 0;
+
+function isFileDrag(e) {
+  return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+}
+function showDropOverlay() {
+  dropOverlay.classList.add('show');
+  editorPanel.classList.add('drag-active');
+}
+function hideDropOverlay() {
+  dropOverlay.classList.remove('show');
+  editorPanel.classList.remove('drag-active');
+  giftInput.classList.remove('dragover');
+}
+
+// Prevenir que el navegador abra el fichero al soltarlo
+['dragenter','dragover','drop'].forEach(evt => {
+  window.addEventListener(evt, (e) => {
+    if (isFileDrag(e)) e.preventDefault();
+  });
+});
+
+window.addEventListener('dragenter', (e) => {
+  if (!isFileDrag(e)) return;
+  dragCounter++;
+  showDropOverlay();
+});
+window.addEventListener('dragleave', (e) => {
+  if (!isFileDrag(e)) return;
+  dragCounter--;
+  if (dragCounter <= 0) { dragCounter = 0; hideDropOverlay(); }
+});
+window.addEventListener('dragover', (e) => {
+  if (!isFileDrag(e)) {
+    return;
+  }
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+
+window.addEventListener('drop', async (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragCounter = 0;
+  hideDropOverlay();
+  const files = Array.from(e.dataTransfer.files || []);
+  if (files.length === 0) return;
+  await handleDroppedFiles(files);
+});
+
+// Feedback sobre el textarea
+['dragenter','dragover'].forEach(evt => giftInput.addEventListener(evt, (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault(); e.stopPropagation();
+  giftInput.classList.add('dragover');
+}));
+['dragleave','drop'].forEach(evt => giftInput.addEventListener(evt, (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault(); e.stopPropagation();
+  giftInput.classList.remove('dragover');
+}));
+
+async function handleDroppedFiles(files) {
+  const validExts = /\.(txt|gift|gift\.txt)$/i;
+  const texts = [];
+
+  for (const file of files) {
+    const looksLikeText =
+      validExts.test(file.name) ||
+      file.type.startsWith('text/') ||
+      file.type === '' ||
+      file.type === 'application/octet-stream';
+
+    if (!looksLikeText) {
+      showToast('⚠️ Ignorado (no parece texto): ' + file.name);
+      continue;
+    }
+
+    try {
+      let text = await readFileAsText(file, encodingSelect.value);
+      if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+      texts.push(text.trim());
+    } catch (err) {
+      showToast('❌ Error leyendo ' + file.name);
+    }
+  }
+
+  if (texts.length === 0) return;
+
+  const combined = texts.join('\n\n');
+  const current = giftInput.value.trim();
+  giftInput.value = current ? current + '\n\n' + combined : combined;
+
+  if (files.length === 1) {
+    lastLoadedFile = files[0];
+    showFileInfo(files[0].name, files[0].size);
+  } else {
+    lastLoadedFile = null;
+    fileNameEl.textContent = '📄 ' + texts.length + ' ficheros añadidos';
+    fileSizeEl.textContent = '';
+    fileInfo.classList.add('visible');
+  }
+
+  updateGiftStats();
+  renderNow();
+  showToast('📥 ' + texts.length + ' fichero(s) añadido(s) al editor');
+}
+
+/* =========================================================
+   10) ACCIONES
+   ========================================================= */
+function renderNow() {
+  try {
+    currentQuestions = parseGIFTWithOffsets(giftInput.value);
+    renderQuestions(currentQuestions);
+  } catch (err) {
+    document.getElementById('output').innerHTML =
+      `<div class="alert alert-danger">Error al parsear: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function updateGiftStats() {
+  const lines = giftInput.value.split('\n').length;
+  const chars = giftInput.value.length;
+  document.getElementById('giftStats').textContent =
+    lines + ' líneas · ' + chars + ' caracteres';
+}
+
+document.getElementById('parseBtn').addEventListener('click', renderNow);
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+  giftInput.value = '';
+  lastLoadedFile = null;
+  hideFileInfo();
+  updateGiftStats();
+  currentQuestions = [];
+  document.getElementById('output').innerHTML =
+    '<div class="empty-msg">Las preguntas aparecerán aquí después de renderizar.</div>';
+  document.getElementById('previewCount').textContent = '0 preguntas';
+  setActiveCard(-1);
+});
+
+giftInput.addEventListener('input', updateGiftStats);
+
+/* =========================================================
+   11) EJEMPLO DESCARGABLE
+   ========================================================= */
+const SAMPLE = `// question: 159236977  name: Q1
+::Q1::En una solución desplegada como máquina virtual en la cuenta del cliente (Amazon EC2), ¿quién es el responsable principal de mantener el sistema operativo y aplicar sus parches de seguridad?{
+\t~Exclusivamente el fabricante de la herramienta de software.#El fabricante proporciona el paquete o imagen inicial, pero el mantenimiento continuado del entorno de ejecución dentro de la cuenta recae en el usuario.
+\t~El marketplace cloud donde se publicó el producto.#El catálogo actúa como intermediario comercial y canal de descubrimiento, sin asumir tareas operativas en la infraestructura del usuario.
+\t=El cliente que adquiere y despliega la solución.#Al ejecutar el software sobre una infraestructura IaaS propia, la gestión, actualización y corrección del sistema operativo corresponde a la organización consumidora.
+\t~El proveedor del servicio cloud, como AWS.#El proveedor de la nube gestiona la infraestructura física y el hipervisor, pero no la administración interna de los sistemas operativos desplegados por los clientes.
+}
+
+// question: 159236986  name: Q10
+::Q10::Al planificar la cancelación de un servicio de monitorización, ¿quién debe asegurarse de realizar copias de seguridad de los registros históricos almacenados?{
+\t~El proveedor del servicio cloud de forma implícita.#Las copias de seguridad de los datos de la aplicación no se realizan de forma automática al solicitar la baja comercial.
+\t=El equipo del cliente antes de proceder a la eliminación de los recursos.#La preservación de datos críticos e históricos es una responsabilidad operativa que el cliente debe solventar previo al desmantelamiento.
+\t~El nuevo proveedor que sustituirá a la herramienta antigua.#La nueva herramienta no tiene acceso a los datos de la antigua a menos que el cliente coordine la migración.
+\t~El sistema de eliminación del marketplace al cerrar el contrato.#Los procesos de baja comercial destruyen o desasocian recursos sin auditar el valor de los datos contenidos.
+}`;
+
+document.getElementById('downloadSampleBtn').addEventListener('click', () => {
+  const blob = new Blob([SAMPLE], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'ejemplo-gift.txt';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>
